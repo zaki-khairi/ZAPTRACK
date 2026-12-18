@@ -3,7 +3,6 @@ import { useEffect, useMemo, useState } from "react";
 import {
   Archive,
   ArrowUpDown,
-  CheckCircle2,
   FolderKanban,
   Grid2X2,
   List,
@@ -26,6 +25,7 @@ import type {
   ProjectSort,
   ProjectView,
 } from "../types/project";
+import { useNavigate } from "react-router";
 
 const filters: { label: string; value: ProjectFilter }[] = [
   { label: "All Projects", value: "ALL" },
@@ -60,6 +60,7 @@ export function ProjectsPage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingProject, setEditingProject] =
     useState<Project | null>(null);
+  const navigate = useNavigate();
 
   // Persist projects in localStorage.
   useEffect(() => {
@@ -129,10 +130,10 @@ export function ProjectsPage() {
         currentProjects.map((project) =>
           project.id === editingProject.id
             ? {
-                ...project,
-                ...values,
-                updatedAt: now,
-              }
+              ...project,
+              ...values,
+              updatedAt: now,
+            }
             : project
         )
       );
@@ -166,10 +167,10 @@ export function ProjectsPage() {
       currentProjects.map((item) =>
         item.id === project.id
           ? {
-              ...item,
-              status: nextStatus,
-              updatedAt: new Date().toISOString(),
-            }
+            ...item,
+            status: nextStatus,
+            updatedAt: new Date().toISOString(),
+          }
           : item
       )
     );
@@ -290,11 +291,10 @@ export function ProjectsPage() {
                 onClick={() => setView("grid")}
                 aria-label="Grid view"
                 aria-pressed={view === "grid"}
-                className={`rounded-lg p-2 transition ${
-                  view === "grid"
-                    ? "bg-white text-brand-600 shadow-sm"
-                    : "text-gray-400 hover:text-gray-700"
-                }`}
+                className={`rounded-lg p-2 transition ${view === "grid"
+                  ? "bg-white text-brand-600 shadow-sm"
+                  : "text-gray-400 hover:text-gray-700"
+                  }`}
               >
                 <Grid2X2 size={18} />
               </button>
@@ -304,11 +304,10 @@ export function ProjectsPage() {
                 onClick={() => setView("list")}
                 aria-label="List view"
                 aria-pressed={view === "list"}
-                className={`rounded-lg p-2 transition ${
-                  view === "list"
-                    ? "bg-white text-brand-600 shadow-sm"
-                    : "text-gray-400 hover:text-gray-700"
-                }`}
+                className={`rounded-lg p-2 transition ${view === "list"
+                  ? "bg-white text-brand-600 shadow-sm"
+                  : "text-gray-400 hover:text-gray-700"
+                  }`}
               >
                 <List size={18} />
               </button>
@@ -331,20 +330,18 @@ export function ProjectsPage() {
                 key={item.value}
                 type="button"
                 onClick={() => setFilter(item.value)}
-                className={`inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition ${
-                  filter === item.value
-                    ? "bg-brand-50 text-brand-600"
-                    : "text-gray-500 hover:bg-gray-50 hover:text-gray-800"
-                }`}
+                className={`inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition ${filter === item.value
+                  ? "bg-brand-50 text-brand-600"
+                  : "text-gray-500 hover:bg-gray-50 hover:text-gray-800"
+                  }`}
               >
                 {item.label}
 
                 <span
-                  className={`rounded-md px-1.5 py-0.5 text-xs ${
-                    filter === item.value
-                      ? "bg-white text-brand-600"
-                      : "bg-gray-100 text-gray-500"
-                  }`}
+                  className={`rounded-md px-1.5 py-0.5 text-xs ${filter === item.value
+                    ? "bg-white text-brand-600"
+                    : "bg-gray-100 text-gray-500"
+                    }`}
                 >
                   {count}
                 </span>
@@ -386,6 +383,9 @@ export function ProjectsPage() {
             <ProjectCard
               key={project.id}
               project={project}
+              onOpen={(item) =>
+                navigate(`/app/projects/${item.id}`)
+              }
               onEdit={handleEdit}
               onArchive={handleArchive}
               onDelete={handleDelete}
@@ -428,9 +428,15 @@ export function ProjectsPage() {
                           />
 
                           <div>
-                            <p className="text-sm font-semibold text-gray-800">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                navigate(`/app/projects/${project.id}`)
+                              }
+                              className="text-left text-sm font-semibold text-gray-800 hover:text-brand-600"
+                            >
                               {project.name}
-                            </p>
+                            </button>
 
                             <p className="mt-1 max-w-xs truncate text-xs text-gray-400">
                               {project.description || "No description"}
@@ -441,11 +447,10 @@ export function ProjectsPage() {
 
                       <td className="px-5 py-4">
                         <span
-                          className={`rounded-full px-2.5 py-1 text-xs font-medium ${
-                            isArchived
-                              ? "bg-gray-100 text-gray-500"
-                              : "bg-emerald-50 text-emerald-700"
-                          }`}
+                          className={`rounded-full px-2.5 py-1 text-xs font-medium ${isArchived
+                            ? "bg-gray-100 text-gray-500"
+                            : "bg-emerald-50 text-emerald-700"
+                            }`}
                         >
                           {isArchived ? "Archived" : "Active"}
                         </span>
