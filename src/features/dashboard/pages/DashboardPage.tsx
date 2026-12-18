@@ -71,13 +71,6 @@ export function DashboardPage() {
             Welcome back! Here's an overview of your workspace.
           </p>
         </div>
-
-        <button
-          type="button"
-          className="rounded-xl bg-brand-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700"
-        >
-          + New Project
-        </button>
       </div>
 
       {/* Statistics */}

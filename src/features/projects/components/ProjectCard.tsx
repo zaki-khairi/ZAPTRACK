@@ -12,6 +12,7 @@ import type { Project } from "../types/project";
 
 interface ProjectCardProps {
   project: Project;
+  onOpen: (project: Project) => void;
   onEdit: (project: Project) => void;
   onArchive: (project: Project) => void;
   onDelete: (project: Project) => void;
@@ -35,6 +36,7 @@ function formatDate(date: string): string {
 
 export function ProjectCard({
   project,
+  onOpen,
   onEdit,
   onArchive,
   onDelete,
@@ -65,16 +67,19 @@ export function ProjectCard({
             </div>
 
             <div className="min-w-0">
-              <h3 className="truncate font-semibold text-gray-900">
-                {project.name}
-              </h3>
+              <button
+                type="button"
+                onClick={() => onOpen(project)}
+                className="text-xs font-semibold text-brand-600 hover:text-brand-700"
+              >
+                View Details →
+              </button>
 
               <span
-                className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
-                  isArchived
+                className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${isArchived
                     ? "bg-gray-100 text-gray-500"
                     : "bg-emerald-50 text-emerald-700"
-                }`}
+                  }`}
               >
                 {isArchived ? "Archived" : "Active"}
               </span>
