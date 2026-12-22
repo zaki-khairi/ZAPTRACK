@@ -1,5 +1,6 @@
 
 import { mockTasks } from "../data/mock-tasks";
+
 import type {
   ProjectActivity,
   Task,
@@ -13,34 +14,101 @@ import {
 const TASK_STORAGE_KEY = "zaptrack.tasks";
 const ACTIVITY_STORAGE_KEY = "zaptrack.project-activities";
 
+/**
+ * Normalize task position for each project and status.
+ * Preserves the existing relative order when migrating old data.
+ */
+function normalizeTaskPositions(tasks: Task[]): Task[] {
+  const groups = new Map<string, Task[]>();
+
+  tasks.forEach((task) => {
+    const key = `${task.projectId}:${task.status}`;
+    const group = groups.get(key) ?? [];
+
+    group.push(task);
+    groups.set(key, group);
+  });
+
+  const positionMap = new Map<string, number>();
+
+  groups.forEach((group) => {
+    const sorted = [...group].sort((a, b) => {
+      const aPosition = Number.isFinite(a.position)
+        ? a.position
+        : Number.MAX_SAFE_INTEGER;
+
+      const bPosition = Number.isFinite(b.position)
+        ? b.position
+        : Number.MAX_SAFE_INTEGER;
+
+      return aPosition - bPosition;
+    });
+
+    sorted.forEach((task, index) => {
+      positionMap.set(task.id, index);
+    });
+  });
+
+  return tasks.map((task) => ({
+    ...task,
+    position: positionMap.get(task.id) ?? 0,
+  }));
+}
+
 export function getTasks(): Task[] {
   try {
     const stored = localStorage.getItem(TASK_STORAGE_KEY);
 
     if (stored === null) {
-      return mockTasks;
+      const initialTasks = normalizeTaskPositions(mockTasks);
+
+      localStorage.setItem(
+        TASK_STORAGE_KEY,
+        JSON.stringify(initialTasks)
+      );
+
+      return initialTasks;
     }
 
     const parsed: unknown = JSON.parse(stored);
 
-    return Array.isArray(parsed) ? parsed as Task[] : mockTasks;
+    if (!Array.isArray(parsed)) {
+      return normalizeTaskPositions(mockTasks);
+    }
+
+    const normalized = normalizeTaskPositions(parsed as Task[]);
+
+    // Migrate old localStorage data.
+    localStorage.setItem(
+      TASK_STORAGE_KEY,
+      JSON.stringify(normalized)
+    );
+
+    return normalized;
   } catch (error) {
     console.error("Failed to load tasks:", error);
-    return mockTasks;
+    return normalizeTaskPositions(mockTasks);
   }
 }
 
 export function saveTasks(tasks: Task[]): void {
   try {
+    const normalized = normalizeTaskPositions(tasks);
+
     localStorage.setItem(
       TASK_STORAGE_KEY,
-      JSON.stringify(tasks)
+      JSON.stringify(normalized)
     );
   } catch (error) {
     console.error("Failed to save tasks:", error);
+
+    throw new Error("Unable to persist task data.");
   }
 }
 
+/**
+ * Activity history
+ */
 export function getActivities(): ProjectActivity[] {
   try {
     const stored = localStorage.getItem(ACTIVITY_STORAGE_KEY);
@@ -50,7 +118,7 @@ export function getActivities(): ProjectActivity[] {
     const parsed: unknown = JSON.parse(stored);
 
     return Array.isArray(parsed)
-      ? parsed as ProjectActivity[]
+      ? (parsed as ProjectActivity[])
       : [];
   } catch (error) {
     console.error("Failed to load activities:", error);
@@ -61,7 +129,6 @@ export function getActivities(): ProjectActivity[] {
 export function addActivity(activity: ProjectActivity): void {
   const activities = getActivities();
 
-  // Keep the latest 100 activity records.
   const updatedActivities = [
     activity,
     ...activities,
@@ -78,7 +145,7 @@ export function addActivity(activity: ProjectActivity): void {
 }
 
 /**
- * Synchronize task counters with project data.
+ * Synchronize project task statistics.
  * Task records remain the source of truth.
  */
 export function syncProjectTaskStats(
@@ -103,9 +170,9 @@ export function syncProjectTaskStats(
       ...project,
       totalTasks: projectTasks.length,
       completedTasks,
-      ...(touchUpdatedAt && {
-        updatedAt: new Date().toISOString(),
-      }),
+      ...(touchUpdatedAt
+        ? { updatedAt: new Date().toISOString() }
+        : {}),
     };
   });
 

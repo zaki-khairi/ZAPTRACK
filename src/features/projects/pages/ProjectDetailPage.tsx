@@ -7,8 +7,8 @@ import {
   CalendarDays,
   CheckCircle2,
   Clock3,
+  Columns3,
   Pencil,
-  Plus,
   Search,
   Trash2,
 } from "lucide-react";
@@ -22,6 +22,8 @@ import { ProjectFormModal } from "../components/ProjectFormModal";
 import { getProjects, saveProjects } from "../services/project-storage";
 
 import { TaskFormModal } from "../../tasks/components/TaskFormModal";
+
+import { KanbanBoard } from "../../tasks/components/kanban/KanbanBoard";
 
 import {
   addActivity,
@@ -37,9 +39,14 @@ import type {
   TaskFormValues as TaskValues,
   TaskPriority,
   TaskStatus,
+  TaskMoveHandler,
 } from "../../tasks/types/task";
 
-type DetailTab = "overview" | "tasks" | "activity";
+type DetailTab =
+  | "kanban"
+  | "overview"
+  | "tasks"
+  | "activity";
 
 type StatusFilter = "ALL" | TaskStatus;
 type PriorityFilter = "ALL" | TaskPriority;
@@ -48,11 +55,11 @@ const taskStatuses: {
   label: string;
   value: TaskStatus;
 }[] = [
-  { label: "To Do", value: "TODO" },
-  { label: "In Progress", value: "IN_PROGRESS" },
-  { label: "In Review", value: "IN_REVIEW" },
-  { label: "Done", value: "DONE" },
-];
+    { label: "To Do", value: "TODO" },
+    { label: "In Progress", value: "IN_PROGRESS" },
+    { label: "In Review", value: "IN_REVIEW" },
+    { label: "Done", value: "DONE" },
+  ];
 
 function getTodayDate() {
   const date = new Date();
@@ -103,9 +110,43 @@ function getStatusLabel(status: TaskStatus) {
   return taskStatuses.find((item) => item.value === status)?.label ?? status;
 }
 
+function reindexProjectColumns(
+  tasks: Task[],
+  projectId: string,
+  statuses: TaskStatus[]
+): Task[] {
+  const uniqueStatuses = [...new Set(statuses)];
+  const positionMap = new Map<string, number>();
+
+  uniqueStatuses.forEach((status) => {
+    const columnTasks = tasks
+      .filter(
+        (task) =>
+          task.projectId === projectId &&
+          task.status === status
+      )
+      .sort((a, b) => a.position - b.position);
+
+    columnTasks.forEach((task, index) => {
+      positionMap.set(task.id, index);
+    });
+  });
+
+  return tasks.map((task) => {
+    const position = positionMap.get(task.id);
+
+    return position === undefined
+      ? task
+      : { ...task, position };
+  });
+}
+
 export function ProjectDetailPage() {
   const { projectId } = useParams();
   const navigate = useNavigate();
+
+  const [initialTaskStatus, setInitialTaskStatus] =
+    useState<TaskStatus>("TODO");
 
   const [project, setProject] = useState<Project | null>(() => {
     return getProjects().find((item) => item.id === projectId) ?? null;
@@ -133,23 +174,68 @@ export function ProjectDetailPage() {
   const [editingTask, setEditingTask] = useState<Task | null>(null);
 
   const [isProjectModalOpen, setIsProjectModalOpen] = useState(false);
+  const [isLoadingProject, setIsLoadingProject] = useState(true);
 
   // Synchronize existing project statistics when opening the detail page.
+
   useEffect(() => {
-    if (!projectId || !project) return;
+    setIsLoadingProject(true);
+
+    if (!projectId) {
+      setProject(null);
+      setTasks([]);
+      setActivities([]);
+      setIsLoadingProject(false);
+      return;
+    }
 
     const allTasks = getTasks();
 
+    const existingProject = getProjects().find(
+      (item) => item.id === projectId
+    );
+
+    if (!existingProject) {
+      setProject(null);
+      setTasks([]);
+      setActivities([]);
+      setIsLoadingProject(false);
+      return;
+    }
+
+    // Synchronize project statistics.
     syncProjectTaskStats(projectId, allTasks, false);
 
     const updatedProject = getProjects().find(
       (item) => item.id === projectId
     );
 
-    if (updatedProject) {
-      setProject(updatedProject);
-    }
+    setProject(updatedProject ?? null);
+
+    // Reload tasks for selected project.
+    setTasks(
+      allTasks.filter((task) => task.projectId === projectId)
+    );
+
+    // Reload activities for selected project.
+    setActivities(
+      getActivities().filter(
+        (activity) => activity.projectId === projectId
+      )
+    );
+
+    // Reset page-specific state.
+    setActiveTab("overview");
+    setSearch("");
+    setStatusFilter("ALL");
+    setPriorityFilter("ALL");
+    setEditingTask(null);
+    setIsTaskModalOpen(false);
+    setIsProjectModalOpen(false);
+
+    setIsLoadingProject(false);
   }, [projectId]);
+
 
   // Keep only tasks that belong to this project.
   const filteredTasks = useMemo(() => {
@@ -224,47 +310,100 @@ export function ProjectDetailPage() {
   }
 
   // Open create task modal.
-  function handleCreateTask() {
+  function handleCreateTask(status: TaskStatus = "TODO") {
+    if (!project || project.status === "ARCHIVED") return;
+
     setEditingTask(null);
+    setInitialTaskStatus(status);
     setIsTaskModalOpen(true);
   }
 
   // Open edit task modal.
   function handleEditTask(task: Task) {
+    if (
+      !projectId ||
+      !project ||
+      project.status === "ARCHIVED" ||
+      task.projectId !== projectId
+    ) {
+      return;
+    }
+
     setEditingTask(task);
+    setInitialTaskStatus(task.status);
     setIsTaskModalOpen(true);
   }
 
   // Create or update task.
+
   function handleSubmitTask(values: TaskValues) {
-    if (!projectId) return;
+    if (
+      !projectId ||
+      !project ||
+      project.status === "ARCHIVED"
+    ) {
+      return;
+    }
 
     const allTasks = getTasks();
     const now = new Date().toISOString();
 
     if (editingTask) {
       const previousTask = allTasks.find(
-        (task) => task.id === editingTask.id
+        (task) =>
+          task.id === editingTask.id &&
+          task.projectId === projectId
       );
 
-      const updatedTasks = allTasks.map((task) =>
+      if (!previousTask) return;
+
+      const hasStatusChanged =
+        previousTask.status !== values.status;
+
+      // Keep current position if status remains the same.
+      // Otherwise, append task to the destination column.
+      const targetPosition = hasStatusChanged
+        ? allTasks
+          .filter(
+            (task) =>
+              task.projectId === projectId &&
+              task.status === values.status &&
+              task.id !== editingTask.id
+          )
+          .reduce(
+            (max, task) => Math.max(max, task.position),
+            -1
+          ) + 1
+        : previousTask.position;
+
+      let updatedTasks = allTasks.map((task) =>
         task.id === editingTask.id
           ? {
-              ...task,
-              ...values,
-              dueDate: values.dueDate || null,
-              updatedAt: now,
-            }
+            ...task,
+            ...values,
+            position: targetPosition,
+            dueDate: values.dueDate || null,
+            updatedAt: now,
+          }
           : task
       );
 
+      // Reindex source and destination columns.
+      if (hasStatusChanged) {
+        updatedTasks = reindexProjectColumns(
+          updatedTasks,
+          projectId,
+          [previousTask.status, values.status]
+        );
+      }
+
       persistTasks(updatedTasks);
 
-      if (previousTask?.status !== values.status) {
+      if (hasStatusChanged) {
         recordActivity(
           "TASK_STATUS_CHANGED",
           values.title,
-          `Task status changed from ${previousTask?.status ?? "unknown"} to ${values.status}.`
+          `Task status changed from ${getStatusLabel(previousTask.status)} to ${getStatusLabel(values.status)}.`
         );
       } else {
         recordActivity(
@@ -274,21 +413,31 @@ export function ProjectDetailPage() {
         );
       }
     } else {
+      const nextPosition = allTasks
+        .filter(
+          (task) =>
+            task.projectId === projectId &&
+            task.status === values.status
+        )
+        .reduce(
+          (max, task) => Math.max(max, task.position),
+          -1
+        ) + 1;
+
       const newTask: Task = {
         id: crypto.randomUUID(),
         projectId,
         ...values,
+        position: nextPosition,
         dueDate: values.dueDate || null,
         createdAt: now,
         updatedAt: now,
       };
 
-      const updatedTasks = [
+      persistTasks([
         ...allTasks,
         newTask,
-      ];
-
-      persistTasks(updatedTasks);
+      ]);
 
       recordActivity(
         "TASK_CREATED",
@@ -299,10 +448,22 @@ export function ProjectDetailPage() {
 
     setIsTaskModalOpen(false);
     setEditingTask(null);
+    setInitialTaskStatus("TODO");
   }
 
+
   // Delete task.
+
   function handleDeleteTask(task: Task) {
+    if (
+      !projectId ||
+      !project ||
+      project.status === "ARCHIVED" ||
+      task.projectId !== projectId
+    ) {
+      return;
+    }
+
     const confirmed = window.confirm(
       `Are you sure you want to delete "${task.title}"?`
     );
@@ -313,7 +474,13 @@ export function ProjectDetailPage() {
       (item) => item.id !== task.id
     );
 
-    persistTasks(nextTasks);
+    const updatedTasks = reindexProjectColumns(
+      nextTasks,
+      projectId,
+      [task.status]
+    );
+
+    persistTasks(updatedTasks);
 
     recordActivity(
       "TASK_DELETED",
@@ -321,6 +488,7 @@ export function ProjectDetailPage() {
       `Deleted task "${task.title}".`
     );
   }
+
 
   // Update project information.
   function handleEditProject(values: ProjectFormValues) {
@@ -331,10 +499,10 @@ export function ProjectDetailPage() {
     const updatedProjects = allProjects.map((item) =>
       item.id === projectId
         ? {
-            ...item,
-            ...values,
-            updatedAt: new Date().toISOString(),
-          }
+          ...item,
+          ...values,
+          updatedAt: new Date().toISOString(),
+        }
         : item
     );
 
@@ -346,6 +514,173 @@ export function ProjectDetailPage() {
 
     setProject(updatedProject ?? null);
     setIsProjectModalOpen(false);
+  }
+
+
+  const handleMoveTask: TaskMoveHandler = (
+    taskId,
+    targetStatus,
+    targetTaskId,
+    placement = "before"
+  ) => {
+    if (
+      !projectId ||
+      !project ||
+      project.status === "ARCHIVED"
+    ) {
+      return;
+    }
+
+    const allTasks = getTasks();
+
+    // Find the task being dragged.
+    const movingTask = allTasks.find(
+      (task) =>
+        task.id === taskId &&
+        task.projectId === projectId
+    );
+
+    if (!movingTask) return;
+
+    if (targetTaskId) {
+      const targetTask = allTasks.find(
+        (task) =>
+          task.id === targetTaskId &&
+          task.projectId === projectId &&
+          task.status === targetStatus
+      );
+
+      if (!targetTask) return;
+    }
+
+    const sourceStatus = movingTask.status;
+    const now = new Date().toISOString();
+
+    // Get destination column without the moving task.
+    const targetColumn = allTasks
+      .filter(
+        (task) =>
+          task.projectId === projectId &&
+          task.status === targetStatus &&
+          task.id !== taskId
+      )
+      .sort((a, b) => a.position - b.position);
+
+    let insertionIndex = targetColumn.length;
+
+    // Find the position relative to the target card.
+    if (targetTaskId) {
+      const targetIndex = targetColumn.findIndex(
+        (task) => task.id === targetTaskId
+      );
+
+      if (targetIndex !== -1) {
+        insertionIndex =
+          targetIndex + (placement === "after" ? 1 : 0);
+      }
+    }
+
+    // Insert the moving task into the destination column.
+    const destinationTasks = [...targetColumn];
+
+    destinationTasks.splice(insertionIndex, 0, {
+      ...movingTask,
+      status: targetStatus,
+    });
+
+    // Avoid unnecessary persistence when order is unchanged.
+    if (sourceStatus === targetStatus) {
+      const originalOrder = allTasks
+        .filter(
+          (task) =>
+            task.projectId === projectId &&
+            task.status === sourceStatus
+        )
+        .sort((a, b) => a.position - b.position)
+        .map((task) => task.id);
+
+      const nextOrder = destinationTasks.map(
+        (task) => task.id
+      );
+
+      const unchanged =
+        originalOrder.length === nextOrder.length &&
+        originalOrder.every(
+          (id, index) => id === nextOrder[index]
+        );
+
+      if (unchanged) return;
+    }
+
+    // Calculate new destination positions.
+    const positionMap = new Map<string, number>();
+
+    destinationTasks.forEach((task, index) => {
+      positionMap.set(task.id, index);
+    });
+
+    // Recalculate source positions if status changed.
+    if (sourceStatus !== targetStatus) {
+      const sourceTasks = allTasks
+        .filter(
+          (task) =>
+            task.projectId === projectId &&
+            task.status === sourceStatus &&
+            task.id !== taskId
+        )
+        .sort((a, b) => a.position - b.position);
+
+      sourceTasks.forEach((task, index) => {
+        positionMap.set(task.id, index);
+      });
+    }
+
+    // Apply new status and positions.
+    const updatedTasks = allTasks.map((task) => {
+      if (task.id === taskId) {
+        return {
+          ...task,
+          status: targetStatus,
+          position: insertionIndex,
+          updatedAt: now,
+        };
+      }
+
+      const nextPosition = positionMap.get(task.id);
+
+      if (nextPosition !== undefined) {
+        return {
+          ...task,
+          position: nextPosition,
+        };
+      }
+
+      return task;
+    });
+
+    persistTasks(updatedTasks);
+
+    // Record activity only if status actually changed.
+    if (sourceStatus !== targetStatus) {
+      const getLabel = (status: TaskStatus) =>
+        status.replaceAll("_", " ");
+
+      recordActivity(
+        "TASK_STATUS_CHANGED",
+        movingTask.title,
+        `Moved "${movingTask.title}" from ${getLabel(sourceStatus)} to ${getLabel(targetStatus)}.`
+      );
+    }
+  };
+
+  if (isLoadingProject) {
+    return (
+      <div className="flex min-h-80 items-center justify-center">
+        <p className="text-sm text-gray-500">
+          Loading project...
+        </p>
+      </div>
+    );
   }
 
   // Find project.
@@ -396,22 +731,27 @@ export function ProjectDetailPage() {
     value: DetailTab;
     icon: typeof Activity;
   }[] = [
-    {
-      label: "Overview",
-      value: "overview",
-      icon: Activity,
-    },
-    {
-      label: "Tasks",
-      value: "tasks",
-      icon: CheckCircle2,
-    },
-    {
-      label: "Activity",
-      value: "activity",
-      icon: Clock3,
-    },
-  ];
+      {
+        label: "Kanban",
+        value: "kanban",
+        icon: Columns3,
+      },
+      {
+        label: "Tasks",
+        value: "tasks",
+        icon: CheckCircle2,
+      },
+      {
+        label: "Activity",
+        value: "activity",
+        icon: Clock3,
+      },
+      {
+        label: "Overview",
+        value: "overview",
+        icon: Activity,
+      },
+    ];
 
   return (
     <div className="space-y-7">
@@ -437,11 +777,10 @@ export function ProjectDetailPage() {
                 key={tab.value}
                 type="button"
                 onClick={() => setActiveTab(tab.value)}
-                className={`inline-flex items-center gap-2 border-b-2 px-1 pb-3 text-sm font-medium transition ${
-                  isActive
-                    ? "border-brand-600 text-brand-600"
-                    : "border-transparent text-gray-500 hover:text-gray-800"
-                }`}
+                className={`inline-flex items-center gap-2 border-b-2 px-1 pb-3 text-sm font-medium transition ${isActive
+                  ? "border-brand-600 text-brand-600"
+                  : "border-transparent text-gray-500 hover:text-gray-800"
+                  }`}
               >
                 <Icon size={17} />
                 {tab.label}
@@ -457,134 +796,16 @@ export function ProjectDetailPage() {
         </nav>
       </div>
 
-      {/* Overview */}
-      {activeTab === "overview" && (
-        <section className="grid grid-cols-1 gap-6 xl:grid-cols-3">
-          <div className="space-y-6 xl:col-span-2">
-            {/* Recent Tasks */}
-            <div className="rounded-2xl border border-app-border bg-white p-5">
-              <div className="mb-5 flex items-center justify-between">
-                <div>
-                  <h2 className="font-bold text-gray-900">
-                    Recent Tasks
-                  </h2>
-
-                  <p className="mt-1 text-xs text-gray-400">
-                    Recently updated tasks in this project.
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("tasks")}
-                  className="text-sm font-semibold text-brand-600 hover:text-brand-700"
-                >
-                  View All
-                </button>
-              </div>
-
-              {recentTasks.length === 0 ? (
-                <p className="py-8 text-center text-sm text-gray-400">
-                  No tasks available yet.
-                </p>
-              ) : (
-                <div className="divide-y divide-gray-100">
-                  {recentTasks.map((task) => (
-                    <div
-                      key={task.id}
-                      className="flex flex-wrap items-center justify-between gap-3 py-4 first:pt-0 last:pb-0"
-                    >
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-gray-800">
-                          {task.title}
-                        </p>
-
-                        <p className="mt-1 text-xs text-gray-400">
-                          Updated {formatDate(task.updatedAt)}
-                        </p>
-                      </div>
-
-                      <span
-                        className={`rounded-full px-2.5 py-1 text-xs font-medium ${statusStyles[task.status]}`}
-                      >
-                        {getStatusLabel(task.status)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="space-y-6">
-            {/* Upcoming Tasks */}
-            <div className="rounded-2xl border border-app-border bg-white p-5">
-              <h2 className="font-bold text-gray-900">
-                Upcoming Deadlines
-              </h2>
-
-              <p className="mt-1 text-xs text-gray-400">
-                Tasks that need your attention.
-              </p>
-
-              <div className="mt-5 space-y-5">
-                {upcomingTasks.length === 0 ? (
-                  <p className="py-4 text-sm text-gray-400">
-                    No upcoming deadlines.
-                  </p>
-                ) : (
-                  upcomingTasks.map((task) => (
-                    <div key={task.id} className="flex gap-3">
-                      <div className="mt-0.5 rounded-lg bg-brand-50 p-2 text-brand-600">
-                        <CalendarDays size={17} />
-                      </div>
-
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-gray-800">
-                          {task.title}
-                        </p>
-
-                        <p className="mt-1 text-xs text-gray-400">
-                          {formatDate(task.dueDate)}
-                        </p>
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-
-            {/* Project Info */}
-            <div className="rounded-2xl border border-app-border bg-white p-5">
-              <h2 className="font-bold text-gray-900">
-                Project Information
-              </h2>
-
-              <div className="mt-5 space-y-4">
-                <div>
-                  <p className="text-xs text-gray-400">Project Status</p>
-                  <p className="mt-1 text-sm font-medium text-gray-800">
-                    {project.status === "ACTIVE" ? "Active" : "Archived"}
-                  </p>
-                </div>
-
-                <div>
-                  <p className="text-xs text-gray-400">Created At</p>
-                  <p className="mt-1 text-sm font-medium text-gray-800">
-                    {formatDate(project.createdAt)}
-                  </p>
-                </div>
-
-                <div>
-                  <p className="text-xs text-gray-400">Last Updated</p>
-                  <p className="mt-1 text-sm font-medium text-gray-800">
-                    {formatDate(project.updatedAt)}
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
+      {/* Kanban */}
+      {activeTab === "kanban" && (
+        <KanbanBoard
+          tasks={tasks}
+          readOnly={project.status === "ARCHIVED"}
+          onMoveTask={handleMoveTask}
+          onCreateTask={handleCreateTask}
+          onEditTask={handleEditTask}
+          onDeleteTask={handleDeleteTask}
+        />
       )}
 
       {/* Tasks */}
@@ -600,16 +821,6 @@ export function ProjectDetailPage() {
                 Manage all tasks belonging to this project.
               </p>
             </div>
-
-            <button
-              type="button"
-              onClick={handleCreateTask}
-              disabled={project.status === "ARCHIVED"}
-              className="inline-flex items-center gap-2 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <Plus size={17} />
-              Create Task
-            </button>
           </div>
 
           {/* Task Filters */}
@@ -810,13 +1021,146 @@ export function ProjectDetailPage() {
         </section>
       )}
 
+      {/* Overview */}
+      {activeTab === "overview" && (
+        <section className="grid grid-cols-1 gap-6 xl:grid-cols-3">
+          <div className="space-y-6 xl:col-span-2">
+            {/* Recent Tasks */}
+            <div className="rounded-2xl border border-app-border bg-white p-5">
+              <div className="mb-5 flex items-center justify-between">
+                <div>
+                  <h2 className="font-bold text-gray-900">
+                    Recent Tasks
+                  </h2>
+
+                  <p className="mt-1 text-xs text-gray-400">
+                    Recently updated tasks in this project.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("tasks")}
+                  className="text-sm font-semibold text-brand-600 hover:text-brand-700"
+                >
+                  View All
+                </button>
+              </div>
+
+              {recentTasks.length === 0 ? (
+                <p className="py-8 text-center text-sm text-gray-400">
+                  No tasks available yet.
+                </p>
+              ) : (
+                <div className="divide-y divide-gray-100">
+                  {recentTasks.map((task) => (
+                    <div
+                      key={task.id}
+                      className="flex flex-wrap items-center justify-between gap-3 py-4 first:pt-0 last:pb-0"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-gray-800">
+                          {task.title}
+                        </p>
+
+                        <p className="mt-1 text-xs text-gray-400">
+                          Updated {formatDate(task.updatedAt)}
+                        </p>
+                      </div>
+
+                      <span
+                        className={`rounded-full px-2.5 py-1 text-xs font-medium ${statusStyles[task.status]}`}
+                      >
+                        {getStatusLabel(task.status)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="space-y-6">
+            {/* Upcoming Tasks */}
+            <div className="rounded-2xl border border-app-border bg-white p-5">
+              <h2 className="font-bold text-gray-900">
+                Upcoming Deadlines
+              </h2>
+
+              <p className="mt-1 text-xs text-gray-400">
+                Tasks that need your attention.
+              </p>
+
+              <div className="mt-5 space-y-5">
+                {upcomingTasks.length === 0 ? (
+                  <p className="py-4 text-sm text-gray-400">
+                    No upcoming deadlines.
+                  </p>
+                ) : (
+                  upcomingTasks.map((task) => (
+                    <div key={task.id} className="flex gap-3">
+                      <div className="mt-0.5 rounded-lg bg-brand-50 p-2 text-brand-600">
+                        <CalendarDays size={17} />
+                      </div>
+
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-gray-800">
+                          {task.title}
+                        </p>
+
+                        <p className="mt-1 text-xs text-gray-400">
+                          {formatDate(task.dueDate)}
+                        </p>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+
+            {/* Project Info */}
+            <div className="rounded-2xl border border-app-border bg-white p-5">
+              <h2 className="font-bold text-gray-900">
+                Project Information
+              </h2>
+
+              <div className="mt-5 space-y-4">
+                <div>
+                  <p className="text-xs text-gray-400">Project Status</p>
+                  <p className="mt-1 text-sm font-medium text-gray-800">
+                    {project.status === "ACTIVE" ? "Active" : "Archived"}
+                  </p>
+                </div>
+
+                <div>
+                  <p className="text-xs text-gray-400">Created At</p>
+                  <p className="mt-1 text-sm font-medium text-gray-800">
+                    {formatDate(project.createdAt)}
+                  </p>
+                </div>
+
+                <div>
+                  <p className="text-xs text-gray-400">Last Updated</p>
+                  <p className="mt-1 text-sm font-medium text-gray-800">
+                    {formatDate(project.updatedAt)}
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* Task Modal */}
       {isTaskModalOpen && (
         <TaskFormModal
+          key={editingTask?.id ?? initialTaskStatus}
           task={editingTask}
+          initialStatus={initialTaskStatus}
           onClose={() => {
             setIsTaskModalOpen(false);
             setEditingTask(null);
+            setInitialTaskStatus("TODO");
           }}
           onSubmit={handleSubmitTask}
         />
