@@ -11,6 +11,7 @@ import type {
 
 interface TaskFormModalProps {
   task: Task | null;
+  initialStatus?: TaskStatus;
   onClose: () => void;
   onSubmit: (values: TaskFormValues) => void;
 }
@@ -18,14 +19,20 @@ interface TaskFormModalProps {
 const inputClass =
   "w-full rounded-xl border border-app-border bg-white px-4 py-3 text-sm text-gray-800 outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-100";
 
-const statuses: { label: string; value: TaskStatus }[] = [
+const statuses: {
+  label: string;
+  value: TaskStatus;
+}[] = [
   { label: "To Do", value: "TODO" },
   { label: "In Progress", value: "IN_PROGRESS" },
   { label: "In Review", value: "IN_REVIEW" },
   { label: "Done", value: "DONE" },
 ];
 
-const priorities: { label: string; value: TaskPriority }[] = [
+const priorities: {
+  label: string;
+  value: TaskPriority;
+}[] = [
   { label: "Low", value: "LOW" },
   { label: "Medium", value: "MEDIUM" },
   { label: "High", value: "HIGH" },
@@ -33,6 +40,7 @@ const priorities: { label: string; value: TaskPriority }[] = [
 
 export function TaskFormModal({
   task,
+  initialStatus = "TODO",
   onClose,
   onSubmit,
 }: TaskFormModalProps) {
@@ -43,7 +51,7 @@ export function TaskFormModal({
     task?.description ?? ""
   );
   const [status, setStatus] = useState<TaskStatus>(
-    task?.status ?? "TODO"
+    task?.status ?? initialStatus
   );
   const [priority, setPriority] = useState<TaskPriority>(
     task?.priority ?? "MEDIUM"
@@ -121,7 +129,6 @@ export function TaskFormModal({
 
         <form onSubmit={handleSubmit}>
           <div className="space-y-5 p-6">
-            {/* Title */}
             <div>
               <label
                 htmlFor="task-title"
@@ -150,7 +157,6 @@ export function TaskFormModal({
               )}
             </div>
 
-            {/* Description */}
             <div>
               <label
                 htmlFor="task-description"
@@ -162,9 +168,7 @@ export function TaskFormModal({
               <textarea
                 id="task-description"
                 value={description}
-                onChange={(event) =>
-                  setDescription(event.target.value)
-                }
+                onChange={(event) => setDescription(event.target.value)}
                 placeholder="Describe this task..."
                 rows={3}
                 maxLength={500}
@@ -176,7 +180,6 @@ export function TaskFormModal({
               </p>
             </div>
 
-            {/* Status and Priority */}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label
@@ -227,7 +230,6 @@ export function TaskFormModal({
               </div>
             </div>
 
-            {/* Deadline */}
             <div>
               <label
                 htmlFor="task-deadline"
@@ -246,7 +248,6 @@ export function TaskFormModal({
             </div>
           </div>
 
-          {/* Footer */}
           <div className="flex justify-end gap-3 border-t border-app-border px-6 py-4">
             <button
               type="button"

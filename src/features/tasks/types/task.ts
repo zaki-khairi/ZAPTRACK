@@ -17,6 +17,7 @@ export interface Task {
   description: string;
   status: TaskStatus;
   priority: TaskPriority;
+  position: number;
   dueDate: string | null;
   createdAt: string;
   updatedAt: string;
@@ -29,6 +30,15 @@ export interface TaskFormValues {
   priority: TaskPriority;
   dueDate: string;
 }
+
+export type TaskDropPosition = "before" | "after";
+
+export type TaskMoveHandler = (
+  taskId: string,
+  targetStatus: TaskStatus,
+  targetTaskId?: string,
+  placement?: TaskDropPosition
+) => void;
 
 export type ProjectActivityType =
   | "TASK_CREATED"
