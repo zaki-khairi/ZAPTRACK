@@ -2,6 +2,7 @@
 import {
   createContext,
   useCallback,
+  useEffect,
   useMemo,
   useState,
   type ReactNode,
@@ -12,12 +13,7 @@ import type {
   AuthUser,
 } from "../../features/auth/types/auth";
 
-import {
-  getDemoSession,
-  loginDemo,
-  registerDemo,
-  removeDemoSession,
-} from "../../features/auth/services/auth-service";
+import { queryClient } from "../../lib/query-client";
 
 export const AuthContext = createContext<
   AuthContextValue | undefined
@@ -30,54 +26,55 @@ interface AuthProviderProps {
 export function AuthProvider({
   children,
 }: AuthProviderProps) {
-  const [user, setUser] = useState<AuthUser | null>(
-    () => getDemoSession()
-  );
+  const [user, setUser] = useState<AuthUser | null>(null);
 
-  const signIn = useCallback(
-    (email: string, password: string) => {
-      if (!email.trim() || password.length < 8) {
-        throw new Error("Invalid login information.");
-      }
+  const isInitializing = false;
 
-      const authenticatedUser = loginDemo(email);
-
+  const setAuthenticatedUser = useCallback(
+    (authenticatedUser: AuthUser) => {
       setUser(authenticatedUser);
     },
     []
   );
 
-  const signUp = useCallback(
-    (name: string, email: string, password: string) => {
-      if (
-        !name.trim() ||
-        !email.trim() ||
-        password.length < 8
-      ) {
-        throw new Error("Invalid registration information.");
-      }
-
-      const registeredUser = registerDemo(name, email);
-
-      setUser(registeredUser);
-    },
-    []
-  );
-
   const signOut = useCallback(() => {
-    removeDemoSession();
     setUser(null);
+
+    queryClient.clear();
   }, []);
+
+  useEffect(() => {
+    function handleUnauthorized() {
+      signOut();
+    }
+
+    window.addEventListener(
+      "zaptrack:unauthorized",
+      handleUnauthorized
+    );
+
+    return () => {
+      window.removeEventListener(
+        "zaptrack:unauthorized",
+        handleUnauthorized
+      );
+    };
+  }, [signOut]);
 
   const contextValue = useMemo<AuthContextValue>(
     () => ({
       user,
       isAuthenticated: Boolean(user),
-      signIn,
-      signUp,
+      isInitializing,
+      setAuthenticatedUser,
       signOut,
     }),
-    [user, signIn, signUp, signOut]
+    [
+      user,
+      isInitializing,
+      setAuthenticatedUser,
+      signOut,
+    ]
   );
 
   return (
