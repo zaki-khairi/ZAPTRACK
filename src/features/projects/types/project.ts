@@ -3,12 +3,16 @@ export type ProjectStatus = "ACTIVE" | "ARCHIVED";
 
 export interface Project {
   id: string;
+  ownerId: string;
+
   name: string;
   description: string;
   color: string;
   status: ProjectStatus;
+
   totalTasks: number;
   completedTasks: number;
+
   createdAt: string;
   updatedAt: string;
 }
