@@ -16,7 +16,7 @@ import {
 import { ProjectCard } from "../components/ProjectCard";
 import { ProjectFormModal } from "../components/ProjectFormModal";
 
-import { getProjects, saveProjects } from "../services/project-storage";
+import { getProjectsForUser, saveProjectsForUser } from "../services/project-storage";
 
 import type {
   Project,
@@ -26,6 +26,7 @@ import type {
   ProjectView,
 } from "../types/project";
 import { useNavigate } from "react-router";
+import { useAuth } from "../../auth/hooks/useAuth";
 
 const filters: { label: string; value: ProjectFilter }[] = [
   { label: "All Projects", value: "ALL" },
@@ -50,7 +51,10 @@ function formatDate(date: string): string {
 }
 
 export function ProjectsPage() {
-  const [projects, setProjects] = useState<Project[]>(getProjects);
+  const { user } = useAuth();
+  const [projects, setProjects] = useState<Project[]>(() =>
+    user ? getProjectsForUser(user.id) : []
+  );;
 
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<ProjectFilter>("ALL");
@@ -64,8 +68,19 @@ export function ProjectsPage() {
 
   // Persist projects in localStorage.
   useEffect(() => {
-    saveProjects(projects);
-  }, [projects]);
+    if (!user) return;
+
+    saveProjectsForUser(user.id, projects);
+  }, [projects, user]);
+
+  useEffect(() => {
+    if (!user) {
+      setProjects([]);
+      return;
+    }
+
+    setProjects(getProjectsForUser(user.id));
+  }, [user?.id]);
 
   // Summary statistics.
   const activeCount = projects.filter(
@@ -123,6 +138,8 @@ export function ProjectsPage() {
 
   // Create or update project.
   function handleSubmit(values: ProjectFormValues) {
+    if (!user) return;
+
     const now = new Date().toISOString();
 
     if (editingProject) {
@@ -140,6 +157,7 @@ export function ProjectsPage() {
     } else {
       const newProject: Project = {
         id: crypto.randomUUID(),
+        ownerId: user.id,
         ...values,
         status: "ACTIVE",
         totalTasks: 0,

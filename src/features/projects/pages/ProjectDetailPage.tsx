@@ -19,7 +19,7 @@ import { ProjectHeader } from "../components/ProjectHeader";
 import { ProjectStats } from "../components/ProjectStats";
 import { ProjectFormModal } from "../components/ProjectFormModal";
 
-import { getProjects, saveProjects } from "../services/project-storage";
+import { getProjects, getProjectsForUser, saveProjectsForUser } from "../services/project-storage";
 
 import { TaskFormModal } from "../../tasks/components/TaskFormModal";
 
@@ -41,6 +41,7 @@ import type {
   TaskStatus,
   TaskMoveHandler,
 } from "../../tasks/types/task";
+import { useAuth } from "../../auth/hooks/useAuth";
 
 type DetailTab =
   | "kanban"
@@ -143,14 +144,23 @@ function reindexProjectColumns(
 
 export function ProjectDetailPage() {
   const { projectId } = useParams();
+
+  const { user } = useAuth();
+  if (!user) return null;
+  
   const navigate = useNavigate();
 
   const [initialTaskStatus, setInitialTaskStatus] =
     useState<TaskStatus>("TODO");
 
   const [project, setProject] = useState<Project | null>(() => {
-    return getProjects().find((item) => item.id === projectId) ?? null;
-  });
+
+  return (
+    getProjectsForUser(user.id).find(
+      (item) => item.id === projectId
+    ) ?? null
+  );
+});
 
   const [tasks, setTasks] = useState<Task[]>(() =>
     getTasks().filter((task) => task.projectId === projectId)
@@ -174,67 +184,56 @@ export function ProjectDetailPage() {
   const [editingTask, setEditingTask] = useState<Task | null>(null);
 
   const [isProjectModalOpen, setIsProjectModalOpen] = useState(false);
-  const [isLoadingProject, setIsLoadingProject] = useState(true);
 
   // Synchronize existing project statistics when opening the detail page.
 
-  useEffect(() => {
-    setIsLoadingProject(true);
+ useEffect(() => {
+  if (!user || !projectId) {
+    setProject(null);
+    setTasks([]);
+    setActivities([]);
+    return;
+  }
 
-    if (!projectId) {
-      setProject(null);
-      setTasks([]);
-      setActivities([]);
-      setIsLoadingProject(false);
-      return;
-    }
+  const allTasks = getTasks();
+  const userProjects = getProjectsForUser(user.id);
 
-    const allTasks = getTasks();
+  const selectedProject = userProjects.find(
+    (item) => item.id === projectId
+  );
 
-    const existingProject = getProjects().find(
-      (item) => item.id === projectId
-    );
+  if (!selectedProject) {
+    setProject(null);
+    setTasks([]);
+    setActivities([]);
+    return;
+  }
 
-    if (!existingProject) {
-      setProject(null);
-      setTasks([]);
-      setActivities([]);
-      setIsLoadingProject(false);
-      return;
-    }
+  syncProjectTaskStats(projectId, allTasks, false);
 
-    // Synchronize project statistics.
-    syncProjectTaskStats(projectId, allTasks, false);
+  const updatedProject = getProjectsForUser(user.id).find(
+    (item) => item.id === projectId
+  );
 
-    const updatedProject = getProjects().find(
-      (item) => item.id === projectId
-    );
+  setProject(updatedProject ?? null);
 
-    setProject(updatedProject ?? null);
+  setTasks(
+    allTasks.filter(
+      (task) => task.projectId === projectId
+    )
+  );
 
-    // Reload tasks for selected project.
-    setTasks(
-      allTasks.filter((task) => task.projectId === projectId)
-    );
+  setActivities(
+    getActivities().filter(
+      (activity) => activity.projectId === projectId
+    )
+  );
 
-    // Reload activities for selected project.
-    setActivities(
-      getActivities().filter(
-        (activity) => activity.projectId === projectId
-      )
-    );
-
-    // Reset page-specific state.
-    setActiveTab("overview");
-    setSearch("");
-    setStatusFilter("ALL");
-    setPriorityFilter("ALL");
-    setEditingTask(null);
-    setIsTaskModalOpen(false);
-    setIsProjectModalOpen(false);
-
-    setIsLoadingProject(false);
-  }, [projectId]);
+  setActiveTab("overview");
+  setSearch("");
+  setStatusFilter("ALL");
+  setPriorityFilter("ALL");
+}, [projectId, user?.id]);
 
 
   // Keep only tasks that belong to this project.
@@ -492,29 +491,29 @@ export function ProjectDetailPage() {
 
   // Update project information.
   function handleEditProject(values: ProjectFormValues) {
-    if (!projectId) return;
+  if (!user || !projectId || !project) return;
 
-    const allProjects = getProjects();
+  const userProjects = getProjectsForUser(user.id);
 
-    const updatedProjects = allProjects.map((item) =>
-      item.id === projectId
-        ? {
+  const updatedProjects = userProjects.map((item) =>
+    item.id === projectId
+      ? {
           ...item,
           ...values,
           updatedAt: new Date().toISOString(),
         }
-        : item
-    );
+      : item
+  );
 
-    saveProjects(updatedProjects);
+  saveProjectsForUser(user.id, updatedProjects);
 
-    const updatedProject = updatedProjects.find(
-      (item) => item.id === projectId
-    );
+  const updatedProject = updatedProjects.find(
+    (item) => item.id === projectId
+  );
 
-    setProject(updatedProject ?? null);
-    setIsProjectModalOpen(false);
-  }
+  setProject(updatedProject ?? null);
+  setIsProjectModalOpen(false);
+}
 
 
   const handleMoveTask: TaskMoveHandler = (
@@ -672,16 +671,6 @@ export function ProjectDetailPage() {
       );
     }
   };
-
-  if (isLoadingProject) {
-    return (
-      <div className="flex min-h-80 items-center justify-center">
-        <p className="text-sm text-gray-500">
-          Loading project...
-        </p>
-      </div>
-    );
-  }
 
   // Find project.
   if (!project) {

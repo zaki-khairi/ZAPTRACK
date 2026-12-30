@@ -6,6 +6,7 @@ import {
   Clock3,
   ArrowUpRight,
 } from "lucide-react";
+import { Link } from "react-router";
 
 const statistics = [
   {
@@ -116,9 +117,17 @@ export function DashboardPage() {
               </p>
             </div>
 
-            <button className="flex items-center gap-1 text-sm font-semibold text-brand-600">
-              View All <ArrowUpRight size={16} />
-            </button>
+            <Link
+              to="/app/projects"
+              className="flex items-center gap-1 text-sm font-semibold text-brand-600 transition hover:text-brand-700"
+            >
+              View All
+
+              <ArrowUpRight
+                size={16}
+                className="transition-transform group-hover:translate-x-0.5"
+              />
+            </Link>
           </div>
 
           <div className="space-y-6">
