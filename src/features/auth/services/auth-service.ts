@@ -1,15 +1,8 @@
 
+import { apiRequest } from "../../../lib/api-client";
 import type { AuthUser } from "../types/auth";
 
 const SESSION_KEY = "zaptrack.demo-session";
-
-function createUserName(email: string): string {
-  const username = email.split("@")[0];
-
-  return username
-    .replace(/[._-]/g, " ")
-    .replace(/\b\w/g, (character) => character.toUpperCase());
-}
 
 function isAuthUser(value: unknown): value is AuthUser {
   if (!value || typeof value !== "object") return false;
@@ -26,6 +19,7 @@ function isAuthUser(value: unknown): value is AuthUser {
   );
 }
 
+
 export function getDemoSession(): AuthUser | null {
   try {
     const stored = localStorage.getItem(SESSION_KEY);
@@ -39,19 +33,47 @@ export function getDemoSession(): AuthUser | null {
       return null;
     }
 
-    return parsed;
+    const normalizedEmail = parsed.email.trim().toLowerCase();
+
+    const migratedUser: AuthUser = {
+      ...parsed,
+      id: createDemoUserId(normalizedEmail),
+      email: normalizedEmail,
+    };
+
+    // Migrate the existing session to a stable demo user ID.
+    if (
+      parsed.id !== migratedUser.id ||
+      parsed.email !== normalizedEmail
+    ) {
+      localStorage.setItem(
+        SESSION_KEY,
+        JSON.stringify(migratedUser)
+      );
+    }
+
+    return migratedUser;
   } catch (error) {
     console.error("Failed to read demo session:", error);
     return null;
   }
 }
 
+
+function createDemoUserId(email: string): string {
+  const normalizedEmail = email.trim().toLowerCase();
+
+  return `demo:${normalizedEmail}`;
+}
+
 export function createDemoSession(
   name: string,
   email: string
 ): AuthUser {
+  const normalizedEmail = email.trim().toLowerCase();
+
   const user: AuthUser = {
-    id: crypto.randomUUID(),
+    id: createDemoUserId(normalizedEmail),
     name: name.trim(),
     email: email.trim().toLowerCase(),
     avatarUrl: null,
@@ -75,12 +97,28 @@ export function removeDemoSession(): void {
   localStorage.removeItem(SESSION_KEY);
 }
 
-export function loginDemo(email: string): AuthUser {
-  return createDemoSession(
-    createUserName(email),
-    email
-  );
+export interface LoginCredentials {
+  email: string;
+  password: string;
 }
+
+export interface LoginApiResponse {
+  success: boolean;
+  message?: string;
+  data?: unknown;
+}
+
+export const authApi = {
+  login(credentials: LoginCredentials) {
+    return apiRequest<LoginApiResponse>(
+      "/api/management/users/login",
+      {
+        method: "POST",
+        body: JSON.stringify(credentials),
+      }
+    );
+  },
+};
 
 export function registerDemo(
   name: string,

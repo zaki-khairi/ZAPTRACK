@@ -12,14 +12,14 @@ import {
 import { Link, useNavigate } from "react-router";
 
 import { AuthLayout } from "../components/AuthLayout";
-import { useAuth } from "../hooks/useAuth";
+// import { useAuth } from "../hooks/useAuth";
 
 const inputClass =
   "h-12 w-full rounded-xl border border-app-border bg-white pl-11 pr-12 text-sm text-gray-800 outline-none transition placeholder:text-gray-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-100";
 
 export function RegisterPage() {
   const navigate = useNavigate();
-  const { signUp } = useAuth();
+  // const { signUp } = useAuth();
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -59,7 +59,7 @@ export function RegisterPage() {
     }
 
     try {
-      signUp(name.trim(), normalizedEmail, password);
+      // signUp(name.trim(), normalizedEmail, password);
 
       navigate("/app/dashboard", { replace: true });
     } catch (error) {

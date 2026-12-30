@@ -22,14 +22,8 @@ export interface RegisterFormValues {
 export interface AuthContextValue {
   user: AuthUser | null;
   isAuthenticated: boolean;
+  isInitializing: boolean;
 
-  signIn: (email: string, password: string) => void;
-
-  signUp: (
-    name: string,
-    email: string,
-    password: string
-  ) => void;
-
+  setAuthenticatedUser: (user: AuthUser) => void;
   signOut: () => void;
 }

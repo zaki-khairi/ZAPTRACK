@@ -6,6 +6,7 @@ import {
   EyeOff,
   LockKeyhole,
   Mail,
+  LoaderCircle,
 } from "lucide-react";
 
 import {
@@ -16,24 +17,53 @@ import {
 
 import { AuthLayout } from "../components/AuthLayout";
 import { useAuth } from "../hooks/useAuth";
+import { useLogin } from "../hooks/useLogin";
+
+import { ApiError } from "../../../lib/api-client";
 
 const inputClass =
   "h-12 w-full rounded-xl border border-app-border bg-white pl-11 pr-4 text-sm text-gray-800 outline-none transition placeholder:text-gray-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-100";
 
-function isValidEmail(email: string) {
+function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+}
+
+function getLoginError(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 401) {
+      return error.message || "Email atau password salah.";
+    }
+
+    if (error.status === 403) {
+      return "Akun kamu tidak memiliki akses.";
+    }
+
+    if (error.status === 429) {
+      return "Terlalu banyak percobaan login. Coba kembali nanti.";
+    }
+
+    if (error.status >= 500) {
+      return "Server sedang mengalami gangguan. Silakan coba kembali.";
+    }
+
+    return error.message;
+  }
+
+  return "Unable to sign in. Please try again.";
 }
 
 export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const { signIn } = useAuth();
+  const { setAuthenticatedUser } = useAuth();
+  const loginMutation = useLogin();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+
   const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState("");
+  const [validationError, setValidationError] = useState("");
 
   const from = (
     location.state as {
@@ -41,34 +71,76 @@ export function LoginPage() {
     } | null
   )?.from?.pathname ?? "/app/dashboard";
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError("");
+  function clearErrors() {
+    setValidationError("");
+    loginMutation.reset();
+  }
 
-    const normalizedEmail = email.trim().toLowerCase();
+  
+async function handleSubmit(
+  event: FormEvent<HTMLFormElement>
+) {
+  event.preventDefault();
 
-    if (!isValidEmail(normalizedEmail)) {
-      setError("Please enter a valid email address.");
-      return;
-    }
+  setValidationError("");
+  loginMutation.reset();
 
-    if (password.length < 8) {
-      setError("Password must contain at least 8 characters.");
-      return;
-    }
+  const normalizedEmail = email.trim().toLowerCase();
 
-    try {
-      signIn(normalizedEmail, password);
+  if (!isValidEmail(normalizedEmail)) {
+    setValidationError("Please enter a valid email address.");
+    return;
+  }
 
-      navigate(from, { replace: true });
-    } catch (error) {
-      setError(
-        error instanceof Error
-          ? error.message
-          : "Unable to sign in. Please try again."
+  if (password.length < 8) {
+    setValidationError(
+      "Password must contain at least 8 characters."
+    );
+    return;
+  }
+
+  try {
+    // 1. Authenticate through backend.
+    const response = await loginMutation.mutateAsync({
+      email: normalizedEmail,
+      password,
+    });
+
+    // 2. Get authenticated user from API response.
+   const apiUser = response.data?.user;
+
+    // 3. Validate user response.
+    if (!apiUser?.id || !apiUser?.email || !apiUser?.name) {
+      throw new Error(
+        "Invalid user information received from server."
       );
     }
+
+    // 4. Update global authentication state.
+    setAuthenticatedUser({
+      id: apiUser.id,
+      name: apiUser.name,
+      email: apiUser.email,
+      avatarUrl: apiUser.avatarUrl ?? null,
+      createdAt: apiUser.createdAt,
+    });
+
+    // 5. Redirect after successful authentication.
+    navigate(from, { replace: true });
+
+  } catch (error) {
+    setValidationError(getLoginError(error));
   }
+}
+
+
+  const isPending = loginMutation.isPending;
+
+  const errorMessage =
+    validationError ||
+    (loginMutation.error
+      ? getLoginError(loginMutation.error)
+      : "");
 
   return (
     <AuthLayout
@@ -86,7 +158,10 @@ export function LoginPage() {
         </>
       }
     >
-      <form onSubmit={handleSubmit} className="space-y-5">
+      <form
+        onSubmit={handleSubmit}
+        className="space-y-5"
+      >
         {/* Email */}
         <div>
           <label
@@ -108,11 +183,12 @@ export function LoginPage() {
               value={email}
               onChange={(event) => {
                 setEmail(event.target.value);
-                setError("");
+                clearErrors();
               }}
               placeholder="name@example.com"
-              autoComplete="email"
+              autoComplete="username"
               required
+              disabled={isPending}
               className={inputClass}
             />
           </div>
@@ -148,16 +224,18 @@ export function LoginPage() {
               value={password}
               onChange={(event) => {
                 setPassword(event.target.value);
-                setError("");
+                clearErrors();
               }}
               placeholder="Enter your password"
               autoComplete="current-password"
               required
+              disabled={isPending}
               className={`${inputClass} pr-12`}
             />
 
             <button
               type="button"
+              disabled={isPending}
               onClick={() => setShowPassword((value) => !value)}
               aria-label={
                 showPassword ? "Hide password" : "Show password"
@@ -174,21 +252,30 @@ export function LoginPage() {
         </div>
 
         {/* Error */}
-        {error && (
-          <p
+        {errorMessage && (
+          <div
             role="alert"
-            className="rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-xs text-red-600"
+            aria-live="polite"
+            className="rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-xs leading-5 text-red-600"
           >
-            {error}
-          </p>
+            {errorMessage}
+          </div>
         )}
 
         {/* Submit */}
         <button
           type="submit"
-          className="h-12 w-full rounded-xl bg-brand-600 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2"
+          disabled={loginMutation.isPending}
+          className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-brand-600 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
         >
-          Sign In
+          {loginMutation.isPending ? (
+            <>
+              <LoaderCircle size={18} className="animate-spin" />
+              Signing in...
+            </>
+          ) : (
+            "Sign In"
+          )}
         </button>
       </form>
     </AuthLayout>

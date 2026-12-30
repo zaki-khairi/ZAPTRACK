@@ -10,7 +10,7 @@ import { ForgotPasswordPage } from "../../features/auth/pages/ForgotPasswordPage
 import { RegisterPage } from "../../features/auth/pages/RegisterPage";
 import { LoginPage } from "../../features/auth/pages/LoginPage";
 import { ProtectedRoute } from "./ProtectedRoute";
-// import { TasksPage } from "../../features/tasks/pages/TasksPage";
+import { TasksPage } from "../../features/tasks/pages/TaskPage";
 
 export function AppRouter() {
   return (
@@ -50,10 +50,10 @@ export function AppRouter() {
             element={<ProjectDetailPage />}
           />
 
-          {/* <Route
+          <Route
             path="tasks"
             element={<TasksPage />}
-          /> */}
+          />
         </Route>
       </Route>
 
